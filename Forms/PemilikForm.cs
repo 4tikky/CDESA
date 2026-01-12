@@ -101,9 +101,7 @@ namespace CDesaDesktop.Forms
 
         void LoadData(string? keyword = null)
         {
-            grid.DataSource = repo.GetAll(
-                string.IsNullOrWhiteSpace(keyword) ? null : keyword.Trim()
-            );
+            grid.DataSource = repo.GetAll();
 
             // rapihin kolom (setelah DataSource terpasang)
             if (grid.Columns["PemilikId"] != null) grid.Columns["PemilikId"].HeaderText = "ID";

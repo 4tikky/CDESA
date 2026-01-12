@@ -1,9 +1,12 @@
 using System;
 using System.Drawing;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
 using System.Windows.Forms;
 using CDesaDesktop.Data;
-using CDesaDesktop.Forms; 
 using CDesaDesktop.Models;
+using CDesaDesktop.Forms;
 
 namespace CDesaDesktop.Pages
 {
@@ -11,239 +14,436 @@ namespace CDesaDesktop.Pages
     {
         public event Action<int>? OnLihatTanah;
 
-        // Komponen UI
-        TextBox txtCari = new();
-        DataGridView grid = new();
-        PemilikRepository repo = new();
-        
-        // Tombol-tombol aksi
-        Button btnTambah = new() { Text = "+ Tambah Data", BackColor = Color.FromArgb(0, 120, 212), ForeColor = Color.White };
-        Button btnEdit = new() { Text = "✎ Edit" };
-        Button btnHapus = new() { Text = "🗑 Hapus", ForeColor = Color.Red };
-        Button btnLihatTanah = new() { Text = "Lihat Tanah", BackColor = Color.LightGreen };
+        // --- 3 KOLOM PENCARIAN ---
+        private TextBox txtCariNama = new() { PlaceholderText = "Filter Nama...", Width = 150, Height = 30, Margin = new Padding(4, 0, 4, 0) };
+        private TextBox txtCariNomor = new() { PlaceholderText = "Filter No. Wajib...", Width = 120, Height = 30, Margin = new Padding(4, 0, 4, 0) };
+        private TextBox txtCariAlamat = new() { PlaceholderText = "Filter Alamat...", Width = 150, Height = 30, Margin = new Padding(4, 0, 4, 0) };
 
-        private int? _selectedPemilikId = null;
+        private DataGridView grid = new();
+        private PemilikRepository repo = new();
+
+        private Button btnTambah = new() { Text = "+ Tambah", BackColor = Color.FromArgb(0, 120, 212), ForeColor = Color.White, AutoSize = true };
+        private Button btnEdit = new() { Text = "✎ Edit", AutoSize = true };
+        private Button btnHapus = new() { Text = "🗑 Hapus", ForeColor = Color.Red, AutoSize = true };
+        private Button btnLihatTanah = new() { Text = "Lihat Tanah", BackColor = Color.SeaGreen, ForeColor = Color.White, AutoSize = true };
+
+        private int? _selectedPemilikId;
+
+        // --- SORT STATE ---
+        private enum SortField { Nama, Nomor, Alamat }
+        private SortField _activeSort = SortField.Nama; // default
+        private bool _sortNamaAsc = true;
+        private bool _sortNomorAsc = true;
+        private bool _sortAlamatAsc = true;
 
         public PemilikPage()
         {
-            // Set double buffer agar rendering lebih halus & tidak kedip
-            this.SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
-            this.UpdateStyles();
-
             BuildUI();
             LoadData();
         }
 
         void BuildUI()
         {
-            this.Dock = DockStyle.Fill;
-            this.BackColor = Color.White;
+            Dock = DockStyle.Fill;
+            BackColor = Color.White;
 
-            // ==========================================================
-            // 1. CONTAINER HEADER (JUDUL + TOMBOL) - Dock Top
-            // ==========================================================
+            // =========================
+            // 1) HEADER
+            // =========================
             var headerContainer = new Panel
             {
                 Dock = DockStyle.Top,
-                Height = 110, // Tinggi area header
+                Height = 72,
                 BackColor = Color.White,
-                Padding = new Padding(10, 10, 10, 0)
+                Padding = new Padding(20, 14, 20, 14)
             };
 
-            // --- A. Judul Halaman ---
-            var lblPage = new Label
+            var lblTitle = new Label
             {
                 Text = "Daftar Pemilik / Wajib Iuran",
-                Dock = DockStyle.Top,
-                Height = 45,
+                Dock = DockStyle.Fill,
                 Font = new Font("Segoe UI", 16, FontStyle.Bold),
-                TextAlign = ContentAlignment.MiddleLeft,
-                ForeColor = Color.FromArgb(64, 64, 64)
+                ForeColor = Color.FromArgb(64, 64, 64),
+                TextAlign = ContentAlignment.MiddleLeft
             };
+            headerContainer.Controls.Add(lblTitle);
 
-            // --- B. Toolbar (Tombol & Search) ---
-            var pnlTool = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
-
-            // Posisi Tombol Manual (Absolute) agar rapi
-            btnTambah.SetBounds(0, 10, 130, 35);
-            btnTambah.FlatStyle = FlatStyle.Flat; btnTambah.FlatAppearance.BorderSize = 0;
-
-            btnEdit.SetBounds(140, 10, 90, 35);
-            btnHapus.SetBounds(240, 10, 90, 35);
-
-            btnLihatTanah.SetBounds(340, 10, 120, 35);
-            btnLihatTanah.FlatStyle = FlatStyle.Flat; btnLihatTanah.FlatAppearance.BorderSize = 0;
-
-            // Search Box (Kanan)
-            Label lblCari = new() { Text = "Cari:", AutoSize = true, Top = 18 };
-            txtCari.Size = new Size(250, 28);
-            txtCari.PlaceholderText = "Nama / No Wajib...";
-            
-            // Event Resize untuk menjaga search box tetap di kanan
-            pnlTool.Resize += (s, e) =>
+            // =========================
+            // 2) TOOLBAR & SEARCH
+            // =========================
+            var pnlToolbar = new Panel
             {
-                txtCari.Left = pnlTool.Width - txtCari.Width;
-                txtCari.Top = 14;
-                lblCari.Left = txtCari.Left - lblCari.Width - 10;
+                Dock = DockStyle.Top,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                BackColor = Color.WhiteSmoke,
+                Padding = new Padding(20, 10, 20, 10)
             };
 
-            // Event Handlers
+            var tlpMain = new TableLayoutPanel
+            {
+                Dock = DockStyle.Top,
+                AutoSize = true,
+                RowCount = 2,
+                ColumnCount = 1,
+                Padding = new Padding(0),
+                Margin = new Padding(0)
+            };
+            tlpMain.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            tlpMain.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            // Row 1: Buttons
+            var flowButtons = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Top,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                FlowDirection = FlowDirection.LeftToRight,
+                WrapContents = false,
+                Padding = new Padding(0),
+                Margin = new Padding(0)
+            };
+
+            btnTambah.FlatStyle = FlatStyle.Flat;
+            btnTambah.FlatAppearance.BorderSize = 0;
+            btnEdit.FlatStyle = FlatStyle.Flat;
+            btnEdit.FlatAppearance.BorderSize = 0;
+            btnHapus.FlatStyle = FlatStyle.Flat;
+            btnHapus.FlatAppearance.BorderSize = 0;
+            btnLihatTanah.FlatStyle = FlatStyle.Flat;
+            btnLihatTanah.FlatAppearance.BorderSize = 0;
+
+            AddControlWithMargin(flowButtons, btnTambah);
+            AddControlWithMargin(flowButtons, btnEdit);
+            AddControlWithMargin(flowButtons, btnHapus);
+            AddControlWithMargin(flowButtons, btnLihatTanah);
+
+            tlpMain.Controls.Add(flowButtons, 0, 0);
+
+            // Row 2: Search Filter
+            var flowSearch = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Top,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                FlowDirection = FlowDirection.LeftToRight,
+                Margin = new Padding(0, 8, 0, 0)
+            };
+
+            AddControlWithMargin(flowSearch, new Label
+            {
+                Text = "Cari:",
+                AutoSize = true,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Font = new Font("Segoe UI", 9),
+                Padding = new Padding(0, 4, 0, 0),
+                Margin = new Padding(0, 0, 6, 0)
+            });
+
+            AddControlWithMargin(flowSearch, txtCariNama);
+            AddControlWithMargin(flowSearch, txtCariNomor);
+            AddControlWithMargin(flowSearch, txtCariAlamat);
+
+            var btnReset = new Button {
+                Text = "↺",
+                TextAlign = ContentAlignment.MiddleCenter,
+                Width = 34,
+                Height = 30,
+                Margin = new Padding(6, 0, 0, 0),
+                FlatStyle = FlatStyle.Flat
+            };
+            btnReset.FlatAppearance.BorderSize = 0;
+
+            btnReset.Click += (s, e) =>
+            {
+                txtCariNama.Clear();
+                txtCariNomor.Clear();
+                txtCariAlamat.Clear();
+
+                // reset sort ke default
+                _activeSort = SortField.Nama;
+                _sortNamaAsc = true;
+                _sortNomorAsc = true;
+                _sortAlamatAsc = true;
+
+                LoadData();
+            };
+            AddControlWithMargin(flowSearch, btnReset);
+
+            tlpMain.Controls.Add(flowSearch, 0, 1);
+
+            pnlToolbar.Controls.Add(tlpMain);
+
+            // =========================
+            // 3) CONTENT
+            // =========================
+            var pnlContent = new Panel { Dock = DockStyle.Fill, Padding = new Padding(20), BackColor = Color.White };
+
+            SetupGrid();
+
+            pnlContent.Controls.Add(grid);
+
+            // =========================
+            // ASSEMBLY
+            // =========================
+            Controls.Add(pnlContent);
+            Controls.Add(pnlToolbar);
+            Controls.Add(headerContainer);
+
+            // ===== EVENTS =====
             btnTambah.Click += (s, e) => OpenInputForm(null);
             btnEdit.Click += (s, e) => EditSelected();
             btnHapus.Click += (s, e) => HapusSelected();
+
             btnLihatTanah.Click += (s, e) =>
             {
                 if (_selectedPemilikId != null) OnLihatTanah?.Invoke(_selectedPemilikId.Value);
-                else MessageBox.Show("Pilih pemilik dulu.");
+                else MessageBox.Show("Pilih pemilik terlebih dahulu.");
             };
-            txtCari.TextChanged += (s, e) => LoadData(txtCari.Text);
 
-            pnlTool.Controls.AddRange(new Control[] { btnTambah, btnEdit, btnHapus, btnLihatTanah, lblCari, txtCari });
-
-            // Masukkan Judul & Toolbar ke Header Container
-            headerContainer.Controls.Add(pnlTool); // Fill sisa ruang
-            headerContainer.Controls.Add(lblPage); // Top
-
-            // ==========================================================
-            // 2. GRID DATA - Dock Fill
-            // ==========================================================
-            var pnlGrid = new Panel
+            // Filter typing => reload, sort balik ke default "Nama ▲"
+            EventHandler onSearch = (s, e) =>
             {
-                Dock = DockStyle.Fill,
-                Padding = new Padding(10),
-                BackColor = Color.White
+                _activeSort = SortField.Nama;
+                _sortNamaAsc = true;
+                LoadData();
             };
+            txtCariNama.TextChanged += onSearch;
+            txtCariNomor.TextChanged += onSearch;
+            txtCariAlamat.TextChanged += onSearch;
+        }
 
+        void AddControlWithMargin(FlowLayoutPanel p, Control c)
+        {
+            if (c.Margin.All == 0) c.Margin = new Padding(3);
+            p.Controls.Add(c);
+        }
+
+        void SetupGrid()
+        {
             grid.Dock = DockStyle.Fill;
-            grid.BackgroundColor = Color.WhiteSmoke;
+            grid.BackgroundColor = Color.White;
             grid.BorderStyle = BorderStyle.None;
-            grid.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
-            
-            // Setting Behavior
             grid.ReadOnly = true;
-            grid.AutoGenerateColumns = true;
-            grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
-            grid.MultiSelect = false;
             grid.AllowUserToAddRows = false;
             grid.RowHeadersVisible = false;
+            grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+            grid.MultiSelect = false;
+            grid.AutoGenerateColumns = false;
+            grid.RowTemplate.Height = 35;
 
-            // --- STYLING HEADER AGAR MUNCUL & CANTIK ---
-            grid.EnableHeadersVisualStyles = false; // Wajib false agar warna custom jalan
-            grid.ColumnHeadersVisible = true;       // Wajib true agar tidak kepotong
-            grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
-            grid.ColumnHeadersHeight = 45; // Tinggi header
+            grid.EnableHeadersVisualStyles = false;
+            grid.ColumnHeadersHeight = 40;
+            grid.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(240, 240, 240);
+            grid.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
 
-            // Warna Header
-            grid.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(235, 235, 235);
-            grid.ColumnHeadersDefaultCellStyle.ForeColor = Color.Black;
-            grid.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 10, FontStyle.Bold);
-            grid.ColumnHeadersDefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleLeft;
-            grid.ColumnHeadersDefaultCellStyle.Padding = new Padding(10, 0, 0, 0);
+            grid.Columns.Clear();
 
-            // Warna Baris Data
-            grid.DefaultCellStyle.Font = new Font("Segoe UI", 10);
-            grid.DefaultCellStyle.SelectionBackColor = Color.FromArgb(0, 120, 212); // Biru Windows
-            grid.DefaultCellStyle.SelectionForeColor = Color.White;
-            grid.DefaultCellStyle.Padding = new Padding(10, 5, 0, 5);
-            grid.RowTemplate.Height = 35; // Tinggi baris data
+            grid.Columns.Add(new DataGridViewTextBoxColumn
+            {
+                Name = "Nama",
+                DataPropertyName = "Nama",
+                HeaderText = "Nama Pemilik",
+                AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill
+            });
+
+            grid.Columns.Add(new DataGridViewTextBoxColumn
+            {
+                Name = "NomorWajibIuran",
+                DataPropertyName = "NomorWajibIuran",
+                HeaderText = "No. Wajib",
+                Width = 150
+            });
+
+            grid.Columns.Add(new DataGridViewTextBoxColumn
+            {
+                Name = "TempatTinggal",
+                DataPropertyName = "TempatTinggal",
+                HeaderText = "Alamat",
+                Width = 200
+            });
+
+            var btnCol = new DataGridViewButtonColumn
+            {
+                Name = "Bukti",
+                HeaderText = "Bukti",
+                Text = "Lihat",
+                UseColumnTextForButtonValue = true,
+                Width = 70,
+                FlatStyle = FlatStyle.Popup
+            };
+            grid.Columns.Add(btnCol);
 
             grid.CellClick += (s, e) =>
             {
-                if (e.RowIndex >= 0) _selectedPemilikId = (int)grid.Rows[e.RowIndex].Cells["PemilikId"].Value;
+                if (e.RowIndex >= 0 && grid.Rows[e.RowIndex].DataBoundItem is Pemilik p)
+                    _selectedPemilikId = p.PemilikId;
             };
-            grid.CellDoubleClick += (s, e) => EditSelected();
 
-            pnlGrid.Controls.Add(grid);
-
-            // ==========================================================
-            // 3. SUSUN KE HALAMAN (PENTING: URUTAN DOCKING)
-            // ==========================================================
-            // Tips: Tambahkan ke Controls, lalu atur Z-Order.
-            
-            Controls.Add(pnlGrid);          // Tambah Grid dulu
-            Controls.Add(headerContainer);  // Tambah Header setelahnya
-
-            // TRICK AGAR TIDAK KEPOTONG:
-            // SendToBack() = Prioritas Docking Paling Tinggi (Menguasai Tepi)
-            // BringToFront() = Prioritas Docking Paling Rendah (Mengisi Sisa / Tengah)
-            
-            headerContainer.SendToBack(); // Header ambil posisi Top duluan
-            pnlGrid.BringToFront();       // Grid mengisi sisa ruang di bawah Header
-        }
-
-        void LoadData(string? keyword = null)
-        {
-            grid.DataSource = repo.GetAll(string.IsNullOrWhiteSpace(keyword) ? null : keyword.Trim());
-
-            // Set Judul Kolom (Header Text)
-            SetHeader("PemilikId", "ID", 20);
-            SetHeader("Nama", "Nama Lengkap", 250);
-            SetHeader("NomorWajibIuran", "No. ", 150);
-            SetHeader("TempatTinggal", "Tempat Tinggal", 200);
-
-            // Sembunyikan kolom teknis
-            Hide("AlamatDetail"); Hide("DusunId"); Hide("Rt"); Hide("Rw"); Hide("Nik"); Hide("NoHp"); Hide("CreatedAt"); Hide("UpdatedAt");
-
-            grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
-
-            grid.ClearSelection();     // Hapus highlight biru
-            grid.CurrentCell = null;   // Hapus kotak fokus
-            _selectedPemilikId = null; // Pastikan variabel ID juga kosong
-        }
-
-        // Helper untuk set header biar kodenya rapi
-        void SetHeader(string colName, string title, int width)
-        {
-            if (grid.Columns[colName] != null)
+            grid.CellDoubleClick += (s, e) =>
             {
-                grid.Columns[colName].HeaderText = title;
-                // grid.Columns[colName].Width = width; // Opsional kalau mau fix width
-            }
+                if (e.RowIndex >= 0 && grid.Rows[e.RowIndex].DataBoundItem is Pemilik p)
+                    OnLihatTanah?.Invoke(p.PemilikId);
+            };
+
+            grid.CellContentClick += (s, e) =>
+            {
+                if (e.RowIndex >= 0 && grid.Columns[e.ColumnIndex] is DataGridViewButtonColumn)
+                {
+                    var p = grid.Rows[e.RowIndex].DataBoundItem as Pemilik;
+                    BukaFileBukti(p);
+                }
+            };
+
+            // Klik header untuk sort 3 kolom
+            grid.ColumnHeaderMouseClick += (s, e) =>
+            {
+                if (e.ColumnIndex < 0) return;
+
+                var col = grid.Columns[e.ColumnIndex];
+                if (col == null) return;
+
+                if (col.Name == "Nama")
+                {
+                    _activeSort = SortField.Nama;
+                    SortAndRebind(SortField.Nama);
+                }
+                else if (col.Name == "NomorWajibIuran")
+                {
+                    _activeSort = SortField.Nomor;
+                    SortAndRebind(SortField.Nomor);
+                }
+                else if (col.Name == "TempatTinggal")
+                {
+                    _activeSort = SortField.Alamat;
+                    SortAndRebind(SortField.Alamat);
+                }
+            };
+            grid.DataBindingComplete += (s, e) =>
+            {
+                // biar awal buka / setelah load data ga auto highlight row pertama
+                grid.ClearSelection();
+                grid.CurrentCell = null;
+                _selectedPemilikId = null;
+            };
+
         }
 
-        void Hide(string col) { if (grid.Columns[col] != null) grid.Columns[col].Visible = false; }
+        void LoadData()
+        {
+            string fNama = txtCariNama.Text.Trim();
+            string fNomor = txtCariNomor.Text.Trim();
+            string fAlamat = txtCariAlamat.Text.Trim();
+
+            var data = repo.GetByFilter(fNama, fNomor, fAlamat);
+
+            // default: sort Nama ASC saat pertama buka / setelah filter
+            data = data.OrderBy(x => x.Nama ?? "").ToList();
+
+            grid.DataSource = data;
+
+            UpdateSortHeaders(); 
+
+            grid.ClearSelection();
+            grid.CurrentCell = null;
+            _selectedPemilikId = null;
+        }
+
+        void SortAndRebind(SortField field)
+        {
+            var list = grid.DataSource as System.Collections.Generic.List<Pemilik>;
+            if (list == null) return;
+
+            switch (field)
+            {
+                case SortField.Nama:
+                    list = _sortNamaAsc
+                        ? list.OrderBy(x => x.Nama ?? "").ToList()
+                        : list.OrderByDescending(x => x.Nama ?? "").ToList();
+                    _sortNamaAsc = !_sortNamaAsc;
+                    break;
+
+                case SortField.Nomor:
+                    // kalau nomor ada teks, ini aman: "7" < "23" kalau string biasa bisa kebalik,
+                    // jadi kita coba parse int dulu biar natural sort.
+                    int ToInt(string? s) => int.TryParse(s, out var n) ? n : int.MaxValue;
+
+                    list = _sortNomorAsc
+                        ? list.OrderBy(x => ToInt(x.NomorWajibIuran)).ThenBy(x => x.Nama ?? "").ToList()
+                        : list.OrderByDescending(x => ToInt(x.NomorWajibIuran)).ThenBy(x => x.Nama ?? "").ToList();
+                    _sortNomorAsc = !_sortNomorAsc;
+                    break;
+
+                case SortField.Alamat:
+                    list = _sortAlamatAsc
+                        ? list.OrderBy(x => x.TempatTinggal ?? "").ThenBy(x => x.Nama ?? "").ToList()
+                        : list.OrderByDescending(x => x.TempatTinggal ?? "").ThenBy(x => x.Nama ?? "").ToList();
+                    _sortAlamatAsc = !_sortAlamatAsc;
+                    break;
+            }
+
+            grid.DataSource = list;
+            UpdateSortHeaders();
+        }
+
+        void UpdateSortHeaders()
+        {
+            if (grid.Columns["Nama"] != null) grid.Columns["Nama"].HeaderText = "Nama Pemilik";
+            if (grid.Columns["NomorWajibIuran"] != null) grid.Columns["NomorWajibIuran"].HeaderText = "No. Wajib";
+            if (grid.Columns["TempatTinggal"] != null) grid.Columns["TempatTinggal"].HeaderText = "Alamat";
+
+            string Arrow(bool nextIsAsc) => nextIsAsc ? " ▼" : " ▲";
+
+            if (_activeSort == SortField.Nama && grid.Columns["Nama"] != null)
+                grid.Columns["Nama"].HeaderText = "Nama Pemilik" + Arrow(_sortNamaAsc);
+
+            if (_activeSort == SortField.Nomor && grid.Columns["NomorWajibIuran"] != null)
+                grid.Columns["NomorWajibIuran"].HeaderText = "No. Wajib" + Arrow(_sortNomorAsc);
+
+            if (_activeSort == SortField.Alamat && grid.Columns["TempatTinggal"] != null)
+                grid.Columns["TempatTinggal"].HeaderText = "Alamat" + Arrow(_sortAlamatAsc);
+        }
+
+        void BukaFileBukti(Pemilik? p)
+        {
+            if (p == null || string.IsNullOrWhiteSpace(p.FileBukti))
+            {
+                MessageBox.Show("Belum ada bukti.");
+                return;
+            }
+
+            var path = Path.Combine(Database.UploadDir, p.FileBukti);
+            if (File.Exists(path))
+                Process.Start(new ProcessStartInfo { FileName = path, UseShellExecute = true });
+            else
+                MessageBox.Show("File bukti tidak ditemukan di folder uploads.");
+        }
 
         void OpenInputForm(Pemilik? data)
         {
             using var f = new PemilikInputForm(data);
             if (f.ShowDialog() == DialogResult.OK)
             {
-                LoadData(txtCari.Text);
+                if (data == null || f.Result.PemilikId <= 0) repo.Insert(f.Result);
+                else repo.Update(f.Result);
+                LoadData();
             }
         }
 
         void EditSelected()
         {
-            if (_selectedPemilikId == null) { MessageBox.Show("Pilih data dulu."); return; }
-            if (grid.SelectedRows.Count == 0) return;
-
-            var row = grid.SelectedRows[0];
-            var p = new Pemilik
-            {
-                PemilikId = (int)row.Cells["PemilikId"].Value,
-                Nama = row.Cells["Nama"].Value?.ToString() ?? "",
-                NomorWajibIuran = row.Cells["NomorWajibIuran"].Value?.ToString(),
-                TempatTinggal = row.Cells["TempatTinggal"].Value?.ToString()
-            };
-            OpenInputForm(p);
+            if (grid.SelectedRows.Count > 0)
+                OpenInputForm(grid.SelectedRows[0].DataBoundItem as Pemilik);
         }
 
         void HapusSelected()
         {
-            if (_selectedPemilikId == null) { MessageBox.Show("Pilih data dulu."); return; }
-
-            if (MessageBox.Show("Yakin hapus data ini?", "Konfirmasi", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+            if (_selectedPemilikId != null &&
+                MessageBox.Show("Hapus data?", "Konfirmasi", MessageBoxButtons.YesNo) == DialogResult.Yes)
             {
-                try 
-                {
-                    repo.Delete(_selectedPemilikId.Value);
-                    _selectedPemilikId = null;
-                    LoadData(txtCari.Text);
-                }
-                catch (Exception ex) 
-                { 
-                    MessageBox.Show("Gagal hapus.\n" + ex.Message); 
-                }
+                repo.Delete(_selectedPemilikId.Value);
+                _selectedPemilikId = null;
+                LoadData();
             }
         }
     }

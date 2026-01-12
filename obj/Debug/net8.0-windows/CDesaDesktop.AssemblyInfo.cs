@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("CDesaDesktop")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+6db475c13f5b3bbb2b0136a9003af9eb70b85d51")]
 [assembly: System.Reflection.AssemblyProductAttribute("CDesaDesktop")]
 [assembly: System.Reflection.AssemblyTitleAttribute("CDesaDesktop")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

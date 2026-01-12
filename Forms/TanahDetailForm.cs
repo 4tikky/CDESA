@@ -1,4 +1,7 @@
+using System;
+using System.Diagnostics;
 using System.Drawing;
+using System.IO;
 using System.Windows.Forms;
 using CDesaDesktop.Data;
 using CDesaDesktop.Models;
@@ -10,102 +13,166 @@ namespace CDesaDesktop.Forms
         private readonly KepemilikanRepository kepRepo = new();
         private readonly Tanah _tanah;
 
-        public TanahDetailForm(Tanah t)
+        private Label lblNoPersil = new();
+        private Label lblKelas = new();
+        private Label lblLuas = new();
+        private Label lblLokasi = new();
+
+        private DataGridView gridRiwayat = new();
+
+        public TanahDetailForm(Tanah tanah)
         {
-            _tanah = t;
-            Text = $"Rincian Persil: {t.NoPersil}";
-            Size = new Size(800, 600);
+            _tanah = tanah;
+
+            Text = $"Rincian Persil: {tanah.NoPersil}";
+            Size = new Size(860, 560);
             StartPosition = FormStartPosition.CenterParent;
             BackColor = Color.White;
 
             BuildUI();
+            LoadHeader();
             LoadRiwayat();
         }
 
         void BuildUI()
         {
-            // 1. JUDUL ATAS
-            var lblTitle = new Label
-            {
-                Text = "Rincian Persil",
-                Font = new Font("Segoe UI", 16, FontStyle.Bold),
-                ForeColor = Color.FromArgb(0, 120, 212), // Biru OpenSID
-                Dock = DockStyle.Top,
-                Height = 50,
-                TextAlign = ContentAlignment.MiddleLeft,
-                Padding = new Padding(20, 0, 0, 0)
-            };
-            Controls.Add(lblTitle);
-
-            // 2. PANEL INFO (Atas)
-            var pnlInfo = new Panel { Dock = DockStyle.Top, Height = 180, Padding = new Padding(20) };
-            
-            // Helper bikin label
-            void AddRow(string label, string value, int top)
-            {
-                var lblKey = new Label { Text = label, Left = 20, Top = top, Width = 150, Font = new Font("Segoe UI", 10, FontStyle.Bold) };
-                var lblVal = new Label { Text = ":  " + value, Left = 170, Top = top, Width = 500, Font = new Font("Segoe UI", 10) };
-                pnlInfo.Controls.Add(lblKey);
-                pnlInfo.Controls.Add(lblVal);
-            }
-
-            AddRow("No. Persil", _tanah.NoPersil, 10);
-            AddRow("Huruf / Bagian", _tanah.HurufBagianPersil ?? "-", 40);
-            AddRow("Kelas Tanah", _tanah.KelasTanah ?? "-", 70);
-            AddRow("Luas Total", $"{_tanah.LuasHa} Ha, {_tanah.LuasDa} da, {_tanah.LuasR} r, {_tanah.LuasS} m²", 100);
-            AddRow("Lokasi", _tanah.LokasiKeterangan ?? "-", 130);
-
-            // Garis pembatas
-            var line = new Label { Text = "", Height = 2, BackColor = Color.LightGray, Dock = DockStyle.Bottom };
-            pnlInfo.Controls.Add(line);
-            
-            Controls.Add(pnlInfo);
-
-            // 3. TABEL RIWAYAT (Bawah)
-            var pnlGrid = new Panel { Dock = DockStyle.Fill, Padding = new Padding(20) };
-            
-            var lblGridTitle = new Label 
-            { 
-                Text = "Daftar Riwayat Mutasi / Kepemilikan", 
-                Dock = DockStyle.Top, 
-                Height = 40,
-                Font = new Font("Segoe UI", 12, FontStyle.Bold) 
-            };
-            
-            var grid = new DataGridView
+            // ===== Root =====
+            var root = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
-                AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
-                ReadOnly = true,
-                RowHeadersVisible = false,
-                AllowUserToAddRows = false,
-                BackgroundColor = Color.WhiteSmoke,
-                BorderStyle = BorderStyle.None
+                ColumnCount = 1,
+                RowCount = 3,
+                Padding = new Padding(16),
+                BackColor = Color.White
             };
-            // Style Header biar mirip web
-            grid.EnableHeadersVisualStyles = false;
-            grid.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(240, 240, 240);
-            grid.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 9, FontStyle.Bold);
-            grid.ColumnHeadersHeight = 35;
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 110));  // header info
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 45));   // title
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));  // grid
+            Controls.Add(root);
 
-            pnlGrid.Controls.Add(grid);
-            pnlGrid.Controls.Add(lblGridTitle);
-            Controls.Add(pnlGrid);
+            // ===== Info Panel =====
+            var info = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 4,
+                RowCount = 3,
+                BackColor = Color.White
+            };
+            info.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 120));
+            info.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            info.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 120));
+            info.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
 
-            // Simpan referensi grid ke property form supaya bisa diakses LoadRiwayat
-            this.Tag = grid; 
+            Label L(string t) => new() { Text = t, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Font = new Font("Segoe UI", 10, FontStyle.Bold) };
+
+            lblNoPersil = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
+            lblKelas = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
+            lblLuas = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
+            lblLokasi = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
+
+            info.Controls.Add(L("No. Persil & Huruf bagian Persil"), 0, 0);
+            info.Controls.Add(lblNoPersil, 1, 0);
+
+            info.Controls.Add(L("Kelas Desa"), 0, 1);
+            info.Controls.Add(lblKelas, 1, 1);
+            info.Controls.Add(L("Luas Total"), 2, 1);
+            info.Controls.Add(lblLuas, 3, 1);
+
+            info.Controls.Add(L("Lokasi"), 0, 2);
+            info.Controls.Add(lblLokasi, 1, 2);
+            info.SetColumnSpan(lblLokasi, 3);
+
+            root.Controls.Add(info, 0, 0);
+
+            // ===== Title =====
+            var title = new Label
+            {
+                Text = "Riwayat Kepemilikan (Mutasi)",
+                Dock = DockStyle.Fill,
+                Font = new Font("Segoe UI", 14, FontStyle.Bold),
+                ForeColor = Color.FromArgb(0, 120, 212),
+                TextAlign = ContentAlignment.MiddleLeft
+            };
+            root.Controls.Add(title, 0, 1);
+
+            // ===== Grid Riwayat =====
+            gridRiwayat.Dock = DockStyle.Fill;
+            gridRiwayat.BackgroundColor = Color.White;
+            gridRiwayat.BorderStyle = BorderStyle.None;
+
+            gridRiwayat.ReadOnly = true;
+            gridRiwayat.AllowUserToAddRows = false;
+            gridRiwayat.AllowUserToDeleteRows = false;
+            gridRiwayat.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+            gridRiwayat.MultiSelect = false;
+            gridRiwayat.RowHeadersVisible = false;
+            gridRiwayat.AutoGenerateColumns = false;
+            gridRiwayat.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+
+            gridRiwayat.EnableHeadersVisualStyles = false;
+            gridRiwayat.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(235, 235, 235);
+            gridRiwayat.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+            gridRiwayat.ColumnHeadersHeight = 38;
+
+            gridRiwayat.Columns.Clear();
+            gridRiwayat.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "No", DataPropertyName = "No", FillWeight = 8 });
+            gridRiwayat.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Nama Pemilik", DataPropertyName = "NamaPemilik", FillWeight = 25 });
+            gridRiwayat.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Tanggal Mulai", DataPropertyName = "Periode", FillWeight = 18 });
+            gridRiwayat.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Keterangan", DataPropertyName = "Keterangan", FillWeight = 30 });
+            gridRiwayat.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Status", DataPropertyName = "Status", FillWeight = 10 });
+            gridRiwayat.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Bukti", DataPropertyName = "BuktiTeks", FillWeight = 12 });
+
+            // double click "Bukti" -> buka file jika ada
+            gridRiwayat.CellDoubleClick += (s, e) =>
+            {
+                if (e.RowIndex < 0) return;
+                if (gridRiwayat.Rows[e.RowIndex].DataBoundItem is RiwayatRow rr)
+                {
+                    if (string.IsNullOrEmpty(rr.FileBukti))
+                    {
+                        MessageBox.Show("Tidak ada file bukti untuk baris ini.");
+                        return;
+                    }
+
+                    try
+                    {
+                        string path = Path.Combine(Database.UploadDir, rr.FileBukti);
+                        if (!File.Exists(path))
+                        {
+                            MessageBox.Show("File bukti tidak ditemukan di folder upload:\n" + path);
+                            return;
+                        }
+
+                        Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+                    }
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show("Gagal membuka file: " + ex.Message);
+                    }
+                }
+            };
+
+            root.Controls.Add(gridRiwayat, 0, 2);
+        }
+
+        void LoadHeader()
+        {
+            lblNoPersil.Text = $": {_tanah.NoPersil}";
+            lblKelas.Text = $": {_tanah.KelasDesa}";
+
+            // format luas
+            lblLuas.Text = $": {_tanah.LuasHa} Ha, {_tanah.LuasDa} da";
+            lblLokasi.Text = $": {_tanah.LokasiKeterangan}";
         }
 
         void LoadRiwayat()
         {
-            if (Tag is DataGridView grid)
-            {
-                grid.DataSource = kepRepo.GetRiwayatByTanah(_tanah.TanahId);
-                
-                // Rapikan kolom
-                if (grid.Columns["NamaPemilik"] != null) grid.Columns["NamaPemilik"].HeaderText = "Nama Pemilik";
-                if (grid.Columns["Status"] != null) grid.Columns["Status"].HeaderText = "Status";
-            }
+            // ✅ Ini kuncinya: ambil dari kepemilikan_tanah
+            var list = kepRepo.GetRiwayatByTanah(_tanah.TanahId);
+
+            gridRiwayat.DataSource = list;
+            gridRiwayat.ClearSelection();
+            gridRiwayat.CurrentCell = null;
         }
     }
 }

@@ -17,14 +17,12 @@ namespace CDesaDesktop.Data
             using var cmd = conn.CreateCommand();
             cmd.CommandText = @"
 INSERT INTO tanah
-(jenis_tanah, no_persil, huruf_bagian_persil, kelas_tanah,
- luas_ha, luas_da, luas_r, luas_s,
- iuran_ha, iuran_da, iuran_r, iuran_s,
+(jenis_tanah, no_persil, kelas_desa,
+ luas_ha, luas_da, iuran_r, iuran_s,
  lokasi_keterangan, aktif, updated_at)
 VALUES
-($jenis, $persil, $huruf, $kelas,
- $lha, $lda, $lr, $ls,
- $iha, $ida, $ir, $is,
+($jenis, $persil, $kelas,
+ $lha, $lda, $ir, $is,
  $lokasi, $aktif, datetime('now'));
 SELECT last_insert_rowid();
 ";
@@ -46,10 +44,9 @@ SELECT last_insert_rowid();
 UPDATE tanah
 SET jenis_tanah=$jenis,
     no_persil=$persil,
-    huruf_bagian_persil=$huruf,
-    kelas_tanah=$kelas,
-    luas_ha=$lha, luas_da=$lda, luas_r=$lr, luas_s=$ls,
-    iuran_ha=$iha, iuran_da=$ida, iuran_r=$ir, iuran_s=$is,
+    kelas_desa=$kelas,
+    luas_ha=$lha, luas_da=$lda,
+    iuran_r=$ir, iuran_s=$is,
     lokasi_keterangan=$lokasi,
     aktif=$aktif,
     updated_at=datetime('now')
@@ -71,25 +68,27 @@ WHERE tanah_id=$id;
             cmd.ExecuteNonQuery();
         }
 
-        public List<Tanah> GetAll(string? keyword = null, string? jenis = null, string? kelas = null, int? aktif = null)
+        public List<Tanah> GetAll(string? noPersil = null, string? lokasi = null,string? jenis = null, string? kelas = null, int? aktif = null)
         {
             using var conn = new SqliteConnection(Database.ConnectionString);
             conn.Open();
 
             using var cmd = conn.CreateCommand();
             cmd.CommandText = @"
-SELECT tanah_id, jenis_tanah, no_persil, huruf_bagian_persil, kelas_tanah,
-       luas_ha, luas_da, luas_r, luas_s,
-       iuran_ha, iuran_da, iuran_r, iuran_s,
+SELECT tanah_id, jenis_tanah, no_persil, kelas_desa,
+       luas_ha, luas_da,
+       iuran_r, iuran_s,
        lokasi_keterangan, aktif
 FROM tanah
-WHERE ( $kw IS NULL OR no_persil LIKE '%'||$kw||'%' OR huruf_bagian_persil LIKE '%'||$kw||'%' OR lokasi_keterangan LIKE '%'||$kw||'%' )
+WHERE ( $noPersil IS NULL OR no_persil LIKE '%'||$noPersil||'%' OR kelas_desa LIKE '%'||$noPersil||'%' )
+  AND ( $lokasi IS NULL OR lokasi_keterangan LIKE '%'||$lokasi||'%' )
   AND ( $jenis IS NULL OR jenis_tanah = $jenis )
-  AND ( $kelas IS NULL OR kelas_tanah LIKE '%'||$kelas||'%' )
+  AND ( $kelas IS NULL OR kelas_desa LIKE '%'||$kelas||'%' )
   AND ( $aktif IS NULL OR aktif = $aktif )
 ORDER BY tanah_id DESC;
 ";
-            cmd.Parameters.AddWithValue("$kw", (object?)NullIfEmpty(keyword) ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$noPersil", (object?)NullIfEmpty(noPersil) ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$lokasi", (object?)NullIfEmpty(lokasi) ?? DBNull.Value);
             cmd.Parameters.AddWithValue("$jenis", (object?)NullIfEmpty(jenis) ?? DBNull.Value);
             cmd.Parameters.AddWithValue("$kelas", (object?)NullIfEmpty(kelas) ?? DBNull.Value);
             cmd.Parameters.AddWithValue("$aktif", (object?)aktif ?? DBNull.Value);
@@ -103,21 +102,16 @@ ORDER BY tanah_id DESC;
                     TanahId = r.GetInt32(0),
                     JenisTanah = r.GetString(1),
                     NoPersil = r.GetString(2),
-                    HurufBagianPersil = r.IsDBNull(3) ? null : r.GetString(3),
-                    KelasTanah = r.IsDBNull(4) ? null : r.GetString(4),
+                    KelasDesa = r.IsDBNull(3) ? null : r.GetString(3),
 
-                    LuasHa = r.GetInt32(5),
-                    LuasDa = r.GetInt32(6),
-                    LuasR = r.GetInt32(7),
-                    LuasS = r.GetInt32(8),
+                    LuasHa = r.GetInt32(4),
+                    LuasDa = r.GetInt32(5),
 
-                    IuranHa = r.GetInt32(9),
-                    IuranDa = r.GetInt32(10),
-                    IuranR = r.GetInt32(11),
-                    IuranS = r.GetInt32(12),
+                    IuranR = r.GetInt32(6),
+                    IuranS = r.GetInt32(7),
 
-                    LokasiKeterangan = r.IsDBNull(13) ? null : r.GetString(13),
-                    Aktif = r.GetInt32(14)
+                    LokasiKeterangan = r.IsDBNull(8) ? null : r.GetString(8),
+                    Aktif = r.GetInt32(9),
                 });
             }
             return list;
@@ -127,16 +121,11 @@ ORDER BY tanah_id DESC;
         {
             cmd.Parameters.AddWithValue("$jenis", t.JenisTanah);
             cmd.Parameters.AddWithValue("$persil", t.NoPersil.Trim());
-            cmd.Parameters.AddWithValue("$huruf", (object?)NullIfEmpty(t.HurufBagianPersil) ?? DBNull.Value);
-            cmd.Parameters.AddWithValue("$kelas", (object?)NullIfEmpty(t.KelasTanah) ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$kelas", (object?)NullIfEmpty(t.KelasDesa) ?? DBNull.Value);
 
             cmd.Parameters.AddWithValue("$lha", t.LuasHa);
             cmd.Parameters.AddWithValue("$lda", t.LuasDa);
-            cmd.Parameters.AddWithValue("$lr", t.LuasR);
-            cmd.Parameters.AddWithValue("$ls", t.LuasS);
 
-            cmd.Parameters.AddWithValue("$iha", t.IuranHa);
-            cmd.Parameters.AddWithValue("$ida", t.IuranDa);
             cmd.Parameters.AddWithValue("$ir", t.IuranR);
             cmd.Parameters.AddWithValue("$is", t.IuranS);
 
@@ -156,10 +145,10 @@ ORDER BY tanah_id DESC;
                 throw new ArgumentException("Jenis tanah harus SAWAH atau TANAH_KERING.");
 
             // tidak boleh negatif
-            if (t.LuasHa < 0 || t.LuasDa < 0 || t.LuasR < 0 || t.LuasS < 0)
+            if (t.LuasHa < 0 || t.LuasDa < 0)
                 throw new ArgumentException("Luas tidak boleh negatif.");
 
-            if (t.IuranHa < 0 || t.IuranDa < 0 || t.IuranR < 0 || t.IuranS < 0)
+            if (t.IuranR < 0 || t.IuranS < 0)
                 throw new ArgumentException("Iuran tidak boleh negatif.");
         }
 
@@ -170,16 +159,16 @@ ORDER BY tanah_id DESC;
 
             using var cmd = conn.CreateCommand();
             cmd.CommandText = @"
-        SELECT t.tanah_id, t.jenis_tanah, t.no_persil, t.huruf_bagian_persil, t.kelas_tanah,
-            t.luas_ha, t.luas_da, t.luas_r, t.luas_s,
-            t.iuran_ha, t.iuran_da, t.iuran_r, t.iuran_s,
+        SELECT t.tanah_id, t.jenis_tanah, t.no_persil, t.kelas_desa,
+            t.luas_ha, t.luas_da,
+            t.iuran_r, t.iuran_s,
             t.lokasi_keterangan, t.aktif
         FROM tanah t
         JOIN kepemilikan_tanah k ON k.tanah_id = t.tanah_id
         WHERE k.pemilik_id = $pid
         AND k.aktif = 1
         AND t.jenis_tanah = $jenis
-        ORDER BY t.no_persil, t.huruf_bagian_persil;
+        ORDER BY t.no_persil, t.kelas_desa;
         ";
             cmd.Parameters.AddWithValue("$pid", pemilikId);
             cmd.Parameters.AddWithValue("$jenis", jenisTanah);
@@ -193,18 +182,13 @@ ORDER BY tanah_id DESC;
                     TanahId = r.GetInt32(0),
                     JenisTanah = r.GetString(1),
                     NoPersil = r.GetString(2),
-                    HurufBagianPersil = r.IsDBNull(3) ? null : r.GetString(3),
-                    KelasTanah = r.IsDBNull(4) ? null : r.GetString(4),
-                    LuasHa = r.GetInt32(5),
-                    LuasDa = r.GetInt32(6),
-                    LuasR = r.GetInt32(7),
-                    LuasS = r.GetInt32(8),
-                    IuranHa = r.GetInt32(9),
-                    IuranDa = r.GetInt32(10),
-                    IuranR = r.GetInt32(11),
-                    IuranS = r.GetInt32(12),
-                    LokasiKeterangan = r.IsDBNull(13) ? null : r.GetString(13),
-                    Aktif = r.GetInt32(14),
+                    KelasDesa = r.IsDBNull(3) ? null : r.GetString(3),
+                    LuasHa = r.GetInt32(4),
+                    LuasDa = r.GetInt32(5),
+                    IuranR = r.GetInt32(6),
+                    IuranS = r.GetInt32(7),
+                    LokasiKeterangan = r.IsDBNull(8) ? null : r.GetString(8),
+                    Aktif = r.GetInt32(9),
                 });
             }
             return list;

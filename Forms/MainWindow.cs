@@ -1,22 +1,28 @@
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
 using CDesaDesktop.Pages;
+using CDesaDesktop.Data;
 
 namespace CDesaDesktop.Forms
 {
     public class MainWindow : Form
     {
-        private Panel sidebar = new();
-        private Panel header = new();
-        private Panel content = new();
+        private readonly Panel sidebar = new();
+        private readonly Panel header = new();
+        private readonly Panel content = new();
 
         private readonly List<Button> menuButtons = new();
 
-        // Button dijadikan field class agar bisa diakses oleh Navigate
-        Button btnBukuC;
-        Button btnPemilik;
-        Button btnTanah;
+        // menu buttons
+        private readonly Button btnDashboard = new();
+        private readonly Button btnBukuC = new();
+        private readonly Button btnPemilik = new();
+        private readonly Button btnTanah = new();
+
+        // ✅ repo untuk resolve pemilik aktif dari tanah
+        private readonly KepemilikanRepository kepRepo = new();
 
         public MainWindow()
         {
@@ -27,9 +33,30 @@ namespace CDesaDesktop.Forms
 
             BuildLayout();
 
-            // Default page: Buku C
-            var page = new BukuCPage();
-            Navigate(page, btnBukuC);
+            // ✅ Default page: Dashboard
+            var d = new DashboardPage();
+            d.OnOpenPemilik += () => Navigate(new PemilikPage(), btnPemilik);
+            d.OnOpenTanah += () => Navigate(CreateTanahPageWired(), btnTanah);
+            d.OnOpenBukuC += () => Navigate(new BukuCPage(), btnBukuC);
+
+            Navigate(d, btnDashboard);
+        }
+
+        // ✅ TanahPage (read-only) + bisa lompat ke BukuC
+        TanahPage CreateTanahPageWired()
+        {
+            var tPage = new TanahPage();
+
+            tPage.ResolvePemilikAktifId = (tanahId) => kepRepo.GetPemilikAktifIdByTanah(tanahId);
+
+            tPage.NavigateToBukuC = (pemilikId, tanahId) =>
+            {
+                var bPage = new BukuCPage();
+                Navigate(bPage, btnBukuC);
+                bPage.BukaPemilikDanSorotTanah(pemilikId, tanahId);
+            };
+
+            return tPage;
         }
 
         void BuildLayout()
@@ -68,48 +95,59 @@ namespace CDesaDesktop.Forms
 
             var menuPanel = new Panel { Dock = DockStyle.Fill };
 
-            // Inisialisasi tombol
-            btnBukuC = MakeMenuButton("📘  Buku C (Input Mutasi)");
-            btnPemilik = MakeMenuButton("👤  Data Pemilik");
-            btnTanah = MakeMenuButton("🌾  Data Tanah");
+            // Setup tombol menu
+            SetupMenuButton(btnDashboard, "🏠  Dashboard");
+            SetupMenuButton(btnBukuC, "📘  Buku C (Input Mutasi)");
+            SetupMenuButton(btnPemilik, "👤  Data Pemilik");
+            SetupMenuButton(btnTanah, "🌾  Data Tanah");
 
-            // === LOGIK NAVIGASI ===
-            
-            // 1. Tombol Buku C
+            // ===== NAVIGASI =====
+
+            // 0. Dashboard
+            btnDashboard.Click += (s, e) =>
+            {
+                var d = new DashboardPage();
+
+                d.OnOpenPemilik += () => Navigate(new PemilikPage(), btnPemilik);
+                d.OnOpenTanah += () => Navigate(CreateTanahPageWired(), btnTanah);
+                d.OnOpenBukuC += () => Navigate(new BukuCPage(), btnBukuC);
+
+                Navigate(d, btnDashboard);
+            };
+
+            // 1. Buku C
             btnBukuC.Click += (s, e) => Navigate(new BukuCPage(), btnBukuC);
 
-            // 2. Tombol Pemilik (Disini logic link-nya)
+            // 2. Pemilik (link ke BukuC via event)
             btnPemilik.Click += (s, e) =>
             {
                 var pPage = new PemilikPage();
-                
-                // Ketika event OnLihatTanah dipanggil dari PemilikPage...
-                pPage.OnLihatTanah += (idPemilik) => 
+
+                pPage.OnLihatTanah += (idPemilik) =>
                 {
-                    // ...kita buat BukuCPage baru
                     var bPage = new BukuCPage();
-                    
-                    // ...kita suruh dia buka pemilik tersebut
-                    bPage.BukaPemilik(idPemilik);
-                    
-                    // ...lalu kita navigasi ke sana
                     Navigate(bPage, btnBukuC);
+                    bPage.BukaPemilik(idPemilik);
                 };
 
                 Navigate(pPage, btnPemilik);
             };
 
-            // 3. Tombol Tanah
-            btnTanah.Click += (s, e) => Navigate(new TanahPage(), btnTanah);
+            // 3. Tanah
+            btnTanah.Click += (s, e) => Navigate(CreateTanahPageWired(), btnTanah);
 
+            // daftar menu untuk styling active
             menuButtons.Clear();
+            menuButtons.Add(btnDashboard);
             menuButtons.Add(btnBukuC);
             menuButtons.Add(btnPemilik);
             menuButtons.Add(btnTanah);
 
+            // urutan tampilan
             menuPanel.Controls.Add(btnTanah);
             menuPanel.Controls.Add(btnPemilik);
             menuPanel.Controls.Add(btnBukuC);
+            menuPanel.Controls.Add(btnDashboard);
 
             sidebar.Controls.Clear();
             sidebar.Controls.Add(menuPanel);
@@ -124,7 +162,7 @@ namespace CDesaDesktop.Forms
             Controls.Add(header);
         }
 
-        public void Navigate(UserControl page, Button activeButton)
+        public void Navigate(UserControl page, Button? activeButton)
         {
             content.Controls.Clear();
             page.Dock = DockStyle.Fill;
@@ -133,29 +171,26 @@ namespace CDesaDesktop.Forms
             foreach (var b in menuButtons)
             {
                 b.Tag = null;
-                b.BackColor = Color.FromArgb(32, 42, 52); // Reset warna
+                b.BackColor = Color.FromArgb(32, 42, 52);
             }
 
             if (activeButton != null)
             {
                 activeButton.Tag = "active";
-                activeButton.BackColor = Color.FromArgb(0, 120, 212); // Highlight Biru
+                activeButton.BackColor = Color.FromArgb(0, 120, 212);
             }
         }
 
-        Button MakeMenuButton(string text)
+        void SetupMenuButton(Button btn, string text)
         {
-            var btn = new Button
-            {
-                Text = text,
-                Dock = DockStyle.Top,
-                Height = 50,
-                FlatStyle = FlatStyle.Flat,
-                ForeColor = Color.White,
-                BackColor = Color.FromArgb(32, 42, 52),
-                TextAlign = ContentAlignment.MiddleLeft,
-                Padding = new Padding(18, 0, 0, 0)
-            };
+            btn.Text = text;
+            btn.Dock = DockStyle.Top;
+            btn.Height = 50;
+            btn.FlatStyle = FlatStyle.Flat;
+            btn.ForeColor = Color.White;
+            btn.BackColor = Color.FromArgb(32, 42, 52);
+            btn.TextAlign = ContentAlignment.MiddleLeft;
+            btn.Padding = new Padding(18, 0, 0, 0);
             btn.FlatAppearance.BorderSize = 0;
 
             btn.MouseEnter += (s, e) =>
@@ -168,8 +203,6 @@ namespace CDesaDesktop.Forms
                 if (!btn.Tag?.Equals("active") ?? true)
                     btn.BackColor = Color.FromArgb(32, 42, 52);
             };
-
-            return btn;
         }
     }
 }
